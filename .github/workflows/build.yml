@@ -19,8 +19,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x ./gradlew
+      - name: Install Gradle if gradlew is missing
+        run: |
+          if [ ! -f "./gradlew" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq gradle
+            gradle wrapper --gradle-version 8.7 --distribution-type bin
+          fi
+          chmod +x ./gradlew
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug
