@@ -69,5 +69,47 @@ data class AppSettings(
     val distMix: Float = 1f,
     // Noise gate
     val gateEnabled: Boolean = false,
-    val gateDb: Float = -50f
+    val gateDb: Float = -50f,
+    // Voz ao vivo
+    val live: LiveSettings = LiveSettings()
+)
+
+/** Os 4 presets prontos da voz ao vivo (EQ + pitch + robô + compressor). */
+data class VoicePreset(
+    val id: String, val name: String, val short: String, val desc: String,
+    val pitch: Float, val robotMix: Float, val robotHz: Float, val eq: List<Float>,
+    val comp: Boolean, val compDb: Float = -24f, val compRatio: Float = 3f
+)
+
+object VoicePresets {
+    /** Bandas do EQ de voz: 120 Hz, 400 Hz, 1.2 kHz, 3.5 kHz, 9 kHz. */
+    val bandNames = listOf("Graves · 120 Hz", "Corpo · 400 Hz", "Médios · 1,2 kHz", "Presença · 3,5 kHz", "Brilho · 9 kHz")
+    val all = listOf(
+        VoicePreset("natural", "Natural / Limpo", "Natural", "Sua voz, sem coloração; só corta rumble e realça um pouco a clareza.",
+            0f, 0f, 90f, listOf(-2f, 0f, 0f, 1.5f, 1f), false),
+        VoicePreset("grave", "Grave / Rádio", "Grave", "Voz grave de locutor, encorpada e comprimida.",
+            -4f, 0f, 90f, listOf(6f, 4f, 1f, -3f, -9f), true, -26f, 4f),
+        VoicePreset("agudo", "Agudo / Robô-Agudo", "Agudo", "Voz fina e brilhante com timbre robótico.",
+            5f, 0.4f, 80f, listOf(-6f, -3f, 1f, 4f, 5f), false),
+        VoicePreset("estudio", "Estúdio / Presença", "Estúdio", "Voz de podcast: mais presença, menos 'caixa', dinâmica controlada.",
+            0f, 0f, 90f, listOf(-3f, -1f, 1.5f, 4.5f, 3.5f), true, -24f, 3f)
+    )
+}
+
+@Serializable
+data class LiveSettings(
+    val preset: String = "natural",       // id de VoicePresets ou "custom"
+    val inGain: Float = 1f,               // 0..3
+    val outGain: Float = 1f,              // 0..2
+    val pitchSemi: Float = 0f,
+    val robotMix: Float = 0f,
+    val robotHz: Float = 90f,
+    val eqGains: List<Float> = VoicePresets.all[0].eq,
+    val gateEnabled: Boolean = true,
+    val gateDb: Float = -45f,
+    val compEnabled: Boolean = false,
+    val compDb: Float = -24f,
+    val compRatio: Float = 3f,
+    val guard: Boolean = true,            // proteção anti-microfonia
+    val systemFx: Boolean = false         // AEC/NS do sistema (fonte VOICE_COMMUNICATION)
 )

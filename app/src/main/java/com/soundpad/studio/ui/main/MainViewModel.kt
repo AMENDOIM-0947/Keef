@@ -1,6 +1,13 @@
 package com.soundpad.studio.ui.main
 
 import android.app.Application
+import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -20,7 +27,14 @@ data class UiState(
     val profiles: List<EqProfile> = EqPresets.builtIn,
     val musicPlaying: Boolean = false,
     val recording: Boolean = false,
-    val recordedFile: String? = null
+    val recordedFile: String? = null,
+    // Voz ao vivo
+    val liveOn: Boolean = false,
+    val liveMuted: Boolean = false,
+    val liveWarning: Boolean = false,
+    val liveInput: String = "",
+    val liveLatencyMs: Int = 0,
+    val route: RouteInfo = RouteInfo()
 )
 
 @OptIn(FlowPreview::class)
@@ -29,6 +43,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = AudioEngine()
     private val music = ThemeMusic(app)
     private val recorder = QuickRecorder(app)
+    private val appCtx: Application = app
+    private val live = LiveVoiceEngine(app)
+    val liveLevel = live.level
+    private val deviceCb = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = refreshRoute()
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = refreshRoute()
+    }
     private val pcmCache = ConcurrentHashMap<String, ShortArray>()
     private val audioDir = File(app.filesDir, "audio").apply { mkdirs() }
 
@@ -40,6 +61,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         engine.start()
+        live.onEvent = { _messages.tryEmit(it) }
+        live.onFatal = { msg -> _messages.tryEmit(msg); markLiveStopped() }
+        appCtx.getSystemService(AudioManager::class.java)
+            ?.registerAudioDeviceCallback(deviceCb, Handler(Looper.getMainLooper()))
+        refreshRoute()
         viewModelScope.launch {
             val snap = withContext(Dispatchers.IO) { repo.load() }
             var pads = List(20) { i -> snap.pads.firstOrNull { it.id == i } ?: PadConfig(i) }
@@ -73,6 +99,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             FxParams(s.masterVolume, s.pitchSemi, s.speed, s.eqEnabled, s.eqGains, s.distEnabled, s.distMode,
                 s.driveDb, s.bits, s.downsample, s.distMix, s.gateEnabled, s.gateDb)
         )
+        pushLive()
     }
 
     fun setTheme(t: AppTheme) {
@@ -150,6 +177,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Gravador ----------
     fun startRecording() {
+        if (_ui.value.liveOn) { _messages.tryEmit("Desligue a voz ao vivo para gravar."); return }
         val f = File(audioDir, "rec_${System.currentTimeMillis()}.m4a")
         if (recorder.start(f)) _ui.update { it.copy(recording = true) }
         else _messages.tryEmit("Não foi possível iniciar a gravação.")
@@ -193,7 +221,69 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.settings.activeEq == id) selectProfile("flat")
     }
 
+    // ---------- Voz ao vivo ----------
+    private fun pushLive() {
+        val st = _ui.value
+        val s = st.settings.live
+        live.params = LiveParams(
+            s.inGain, s.outGain, s.pitchSemi, s.robotMix, s.robotHz, s.eqGains,
+            s.gateEnabled, s.gateDb, s.compEnabled, s.compDb, s.compRatio, s.guard, st.liveMuted
+        )
+    }
+
+    /** Edita a configuração ao vivo; [custom] marca o preset como "custom" quando o usuário mexe à mão. */
+    fun editLive(custom: Boolean = true, f: (LiveSettings) -> LiveSettings) =
+        edit { it.copy(live = f(it.live).let { l -> if (custom) l.copy(preset = "custom") else l }) }
+
+    fun applyLivePreset(id: String) {
+        val p = VoicePresets.all.firstOrNull { it.id == id } ?: return
+        editLive(custom = false) {
+            it.copy(preset = id, pitchSemi = p.pitch, robotMix = p.robotMix, robotHz = p.robotHz, eqGains = p.eq,
+                compEnabled = p.comp, compDb = p.compDb, compRatio = p.compRatio)
+        }
+    }
+
+    fun toggleLiveMute() { _ui.update { it.copy(liveMuted = !it.liveMuted) }; pushLive() }
+    fun dismissLiveWarning() = _ui.update { it.copy(liveWarning = false) }
+
+    private fun refreshRoute() {
+        val r = AudioRoute.current(appCtx)
+        val prev = _ui.value.route
+        _ui.update { it.copy(route = r) }
+        // Saída externa sumiu com o live ligado: o som cairia no alto-falante do celular => microfonia.
+        if (_ui.value.liveOn && prev.hasExternal && !r.hasExternal) {
+            stopLive()
+            _messages.tryEmit("Saída externa desconectada — voz ao vivo desligada para evitar microfonia.")
+        }
+    }
+
+    /** As permissões já devem ter sido concedidas pela Activity. */
+    fun requestLive(force: Boolean = false) {
+        if (_ui.value.liveOn) return
+        if (_ui.value.recording) { _messages.tryEmit("Pare a gravação antes de ligar a voz ao vivo."); return }
+        if (!force && !_ui.value.route.hasExternal) { _ui.update { it.copy(liveWarning = true) }; return }
+        _ui.update { it.copy(liveWarning = false) }
+        pushLive()
+        val svc = Intent(appCtx, LiveVoiceService::class.java)
+        runCatching { ContextCompat.startForegroundService(appCtx, svc) }
+        if (live.start(_ui.value.settings.live.systemFx)) {
+            _ui.update { it.copy(liveOn = true, liveInput = live.inputLabel, liveLatencyMs = live.latencyMs) }
+        } else {
+            appCtx.stopService(svc)
+            _messages.tryEmit("Não foi possível iniciar o microfone ao vivo.")
+        }
+    }
+
+    fun stopLive() { live.stop(); markLiveStopped() }
+
+    private fun markLiveStopped() {
+        appCtx.stopService(Intent(appCtx, LiveVoiceService::class.java))
+        _ui.update { it.copy(liveOn = false) }
+    }
+
     override fun onCleared() {
+        runCatching { appCtx.getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(deviceCb) }
+        live.stop(); markLiveStopped()
         engine.release(); music.release()
     }
 }

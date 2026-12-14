@@ -53,7 +53,7 @@ fun EditorDialog(vm: MainViewModel, padId: Int, onClose: () -> Unit) {
     val peaks by produceState<FloatArray?>(null, path) {
         value = if (path != null) withContext(Dispatchers.Default) { vm.peaks(path, 360) } else null
     }
-    if (path == null || dur <= 0) { onClose(); return }
+    if (path == null || dur <= 0) { LaunchedEffect(Unit) { onClose() }; return }
 
     val start = cfg.trimStartMs
     val end = if (cfg.trimEndMs <= 0) dur else cfg.trimEndMs

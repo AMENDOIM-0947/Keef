@@ -31,13 +31,14 @@ import com.soundpad.studio.ui.theme.ParticleField
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MainScreen(vm: MainViewModel, onPick: (Int) -> Unit, onRecordToggle: () -> Unit) {
+fun MainScreen(vm: MainViewModel, onPick: (Int) -> Unit, onRecordToggle: () -> Unit, onLiveToggle: () -> Unit) {
     val ui by vm.ui.collectAsState()
     val active by vm.active.collectAsState()
     val pal = LocalPalette.current
     val s = ui.settings
     var editing by remember { mutableStateOf<Int?>(null) }
     var sheet by remember { mutableStateOf(false) }
+    var sheetTab by remember { mutableIntStateOf(0) }
     val cols = when (s.gridSize) { 8 -> 2; 12 -> 3; else -> 4 }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(pal.bg, pal.bg2)))) {
@@ -55,7 +56,7 @@ fun MainScreen(vm: MainViewModel, onPick: (Int) -> Unit, onRecordToggle: () -> U
                 IconButton(onClick = { vm.edit { it.copy(stage = !it.stage) } }) {
                     Image(painterResource(if (s.stage) R.drawable.ic_lock else R.drawable.ic_unlock), "Modo Palco", Modifier.size(30.dp))
                 }
-                IconButton(onClick = { sheet = true }) { Image(painterResource(R.drawable.ic_settings), "Configurações", Modifier.size(30.dp)) }
+                IconButton(onClick = { sheetTab = 0; sheet = true }) { Image(painterResource(R.drawable.ic_settings), "Configurações", Modifier.size(30.dp)) }
             }
             if (s.stage) Text("MODO PALCO — edição travada", color = pal.accent, fontSize = 11.sp,
                 fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -80,6 +81,8 @@ fun MainScreen(vm: MainViewModel, onPick: (Int) -> Unit, onRecordToggle: () -> U
                     Slider(s.musicVolume, vm::setMusicVolume, Modifier.weight(1f))
                 }
             }
+
+            LiveBar(vm, ui, onLiveToggle) { sheetTab = 3; sheet = true }
 
             LazyVerticalGrid(
                 GridCells.Fixed(cols), Modifier.weight(1f),
@@ -106,13 +109,14 @@ fun MainScreen(vm: MainViewModel, onPick: (Int) -> Unit, onRecordToggle: () -> U
                 ActionButton(R.drawable.ic_stop, "STOP ALL", Color(0xFFFF3D57), Modifier.weight(1.3f)) { vm.stopAll() }
                 ActionButton(R.drawable.ic_rec, if (ui.recording) "PARAR" else "REC",
                     if (ui.recording) Color(0xFFFF1744) else pal.accent, Modifier.weight(1f), pulse = ui.recording) { onRecordToggle() }
-                ActionButton(R.drawable.ic_sliders, "EQ/FX", pal.primary, Modifier.weight(1f)) { sheet = true }
+                ActionButton(R.drawable.ic_sliders, "EQ/FX", pal.primary, Modifier.weight(1f)) { sheetTab = 1; sheet = true }
             }
         }
 
         editing?.let { EditorDialog(vm, it) { editing = null } }
-        if (sheet) SettingsSheet(vm, ui) { sheet = false }
+        if (sheet) SettingsSheet(vm, ui, sheetTab) { sheet = false }
         if (ui.recordedFile != null) AssignDialog(ui, vm)
+        if (ui.liveWarning) LiveWarningDialog(vm)
     }
 }
 

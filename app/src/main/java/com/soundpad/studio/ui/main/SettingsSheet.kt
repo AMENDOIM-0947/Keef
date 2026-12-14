@@ -18,15 +18,15 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SettingsSheet(vm: MainViewModel, ui: UiState, onDismiss: () -> Unit) {
+fun SettingsSheet(vm: MainViewModel, ui: UiState, initialTab: Int = 0, onDismiss: () -> Unit) {
     val pal = LocalPalette.current
     val s = ui.settings
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(initialTab) }
     var dialog by remember { mutableStateOf<String?>(null) } // "save" | "rename"
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = pal.surface, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         TabRow(tab, containerColor = pal.surface, contentColor = pal.primary) {
-            listOf("Visual", "Equalizador", "Voz / FX").forEachIndexed { i, t ->
+            listOf("Visual", "EQ Pads", "FX Pads", "Voz Live").forEachIndexed { i, t ->
                 Tab(tab == i, { tab = i }, text = { Text(t, fontWeight = FontWeight.Bold) })
             }
         }
@@ -68,8 +68,8 @@ fun SettingsSheet(vm: MainViewModel, ui: UiState, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                else -> {
-                    Section("Modulador de voz (varispeed)")
+                2 -> {
+                    Section("Modulador dos pads (varispeed)")
                     LabeledSlider("Pitch", s.pitchSemi, -12f..12f, "%+.1f st".format(s.pitchSemi)) { v -> vm.edit { it.copy(pitchSemi = v) } }
                     LabeledSlider("Velocidade / formant", s.speed, 0.5f..2f, "%.2fx".format(s.speed)) { v -> vm.edit { it.copy(speed = v) } }
                     Section("Distorção")
@@ -93,6 +93,7 @@ fun SettingsSheet(vm: MainViewModel, ui: UiState, onDismiss: () -> Unit) {
                     LabeledSlider("Limiar", s.gateDb, -80f..-10f, "%.0f dB".format(s.gateDb)) { v -> vm.edit { it.copy(gateDb = v) } }
                     OutlinedButton({ vm.edit { it.copy(pitchSemi = 0f, speed = 1f, distEnabled = false, gateEnabled = false) } }) { Text("Resetar efeitos") }
                 }
+                else -> LiveVoicePanel(vm, ui)
             }
             Spacer(Modifier.height(24.dp))
         }

@@ -32,7 +32,7 @@ class Biquad {
         return y
     }
 
-    /** type: 0 = low shelf, 1 = peaking, 2 = high shelf */
+    /** type: 0 = low shelf, 1 = peaking, 2 = high shelf, 3 = high-pass */
     fun configure(type: Int, fs: Double, f0: Double, gainDb: Double, q: Double = 1.0) {
         val a = 10.0.pow(gainDb / 40.0)
         val w0 = 2 * PI * f0 / fs
@@ -52,6 +52,11 @@ class Biquad {
                 na0 = (a + 1) + (a - 1) * cs + t
                 na1 = -2 * ((a - 1) + (a + 1) * cs)
                 na2 = (a + 1) + (a - 1) * cs - t
+            }
+            3 -> { // high-pass
+                val al = sn / (2 * q)
+                nb0 = (1 + cs) / 2; nb1 = -(1 + cs); nb2 = (1 + cs) / 2
+                na0 = 1 + al; na1 = -2 * cs; na2 = 1 - al
             }
             else -> {
                 val al = sn / 2 * sqrt(2.0); val t = 2 * sqrt(a) * al

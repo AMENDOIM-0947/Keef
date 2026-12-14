@@ -27,22 +27,22 @@ fun basePalette(t: AppTheme): Palette = when (t) {
     AppTheme.STUDIO -> Palette(
         Color(0xFF07070F), Color(0xFF16102E), Color(0xFF14152A),
         Color(0xFF00E5FF), Color(0xFFB400FF), Color(0xFFFF2BD6), Color(0xFFE8F4FF),
-        listOf(0xFF00E5FF, 0xFF18B7FF, 0xFF5C7CFF, 0xFF8F4DFF, 0xFFB400FF, 0xFFFF2BD6).map(::Color)
+        listOf(0xFF00E5FF, 0xFF18B7FF, 0xFF5C7CFF, 0xFF8F4DFF, 0xFFB400FF, 0xFFFF2BD6).map { Color(it) }
     )
     AppTheme.HALLOWEEN -> Palette(
         Color(0xFF0B0510), Color(0xFF2B1000), Color(0xFF1D0F18),
         Color(0xFFFF7A00), Color(0xFF8E24AA), Color(0xFF76FF03), Color(0xFFFFE9D6),
-        listOf(0xFFFF7A00, 0xFFFF9E2C, 0xFF9C27B0, 0xFF76FF03, 0xFFFF5722, 0xFFB388FF).map(::Color)
+        listOf(0xFFFF7A00, 0xFFFF9E2C, 0xFF9C27B0, 0xFF76FF03, 0xFFFF5722, 0xFFB388FF).map { Color(it) }
     )
     AppTheme.CHRISTMAS -> Palette(
         Color(0xFF04120A), Color(0xFF1C0609), Color(0xFF0F1F16),
         Color(0xFFFF3B3B), Color(0xFF2ECC71), Color(0xFFFFD54F), Color(0xFFF4FFF6),
-        listOf(0xFFFF3B3B, 0xFF2ECC71, 0xFFFFD54F, 0xFFE91E63, 0xFF00C853, 0xFFFFFFFF).map(::Color)
+        listOf(0xFFFF3B3B, 0xFF2ECC71, 0xFFFFD54F, 0xFFE91E63, 0xFF00C853, 0xFFFFFFFF).map { Color(it) }
     )
     AppTheme.NEWYEAR -> Palette(
         Color(0xFF0A0A14), Color(0xFF1E1704), Color(0xFF16161F),
         Color(0xFFFFD700), Color(0xFFC0C8D8), Color(0xFFFF4081), Color(0xFFFFF8E1),
-        listOf(0xFFFFD700, 0xFFC0C8D8, 0xFFFF4081, 0xFF40C4FF, 0xFFFFAB00, 0xFFEA80FC).map(::Color)
+        listOf(0xFFFFD700, 0xFFC0C8D8, 0xFFFF4081, 0xFF40C4FF, 0xFFFFAB00, 0xFFEA80FC).map { Color(it) }
     )
 }
 
