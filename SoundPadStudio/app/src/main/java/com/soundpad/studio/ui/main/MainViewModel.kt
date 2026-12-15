@@ -41,7 +41,7 @@ data class UiState(
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = Repository(app)
     private val engine = AudioEngine()
-    private val music = ThemeMusic(app)
+    private val music = BackgroundMusic()
     private val recorder = QuickRecorder(app)
     private val appCtx: Application = app
     private val live = LiveVoiceEngine(app)
@@ -61,6 +61,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         engine.start()
+        IntroSound.prewarm()
         live.onEvent = { _messages.tryEmit(it) }
         live.onFatal = { msg -> _messages.tryEmit(msg); markLiveStopped() }
         appCtx.getSystemService(AudioManager::class.java)
@@ -68,18 +69,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshRoute()
         viewModelScope.launch {
             val snap = withContext(Dispatchers.IO) { repo.load() }
-            var pads = List(20) { i -> snap.pads.firstOrNull { it.id == i } ?: PadConfig(i) }
+            val pads = List(20) { i -> snap.pads.firstOrNull { it.id == i } ?: PadConfig(i) }
+            // Configurações disponíveis já: a introdução escolhida precisa aparecer sem esperar a decodificação dos pads.
+            _ui.update { it.copy(loaded = true, pads = pads, settings = snap.settings, profiles = EqPresets.builtIn + snap.customProfiles) }
+            applyParams()
+            applyMusicVolume()
             withContext(Dispatchers.Default) {
                 for (p in pads) {
                     val path = p.audioPath ?: continue
                     if (File(path).exists() && !pcmCache.containsKey(path)) AudioDecoder.decode(path)?.let { pcmCache[path] = it }
                 }
             }
-            pads = pads.map { if (it.audioPath != null && !pcmCache.containsKey(it.audioPath)) PadConfig(it.id) else it }
-            _ui.value = UiState(true, pads, snap.settings, EqPresets.builtIn + snap.customProfiles)
-            music.setVolume(snap.settings.musicVolume)
-            music.setMuted(snap.settings.musicMuted)
-            applyParams()
+            _ui.update { st ->
+                st.copy(pads = st.pads.map { if (it.audioPath != null && !pcmCache.containsKey(it.audioPath)) PadConfig(it.id) else it })
+            }
             // Auto-save (debounce) de tudo: pads, cortes, fades, volumes, perfis de EQ, fonte e tema
             _ui.filter { it.loaded }.debounce(500).collect {
                 withContext(Dispatchers.IO) { repo.save(it.pads, it.profiles.filter { p -> !p.builtIn }, it.settings) }
@@ -102,16 +105,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         pushLive()
     }
 
-    fun setTheme(t: AppTheme) {
-        edit { it.copy(theme = t) }
-        val playing = music.play(t)
-        _ui.update { it.copy(musicPlaying = playing) }
-        if (t != AppTheme.STUDIO && !playing) _messages.tryEmit("Adicione o MP3 do tema em res/raw (theme_*.mp3)")
+    // ---------- Música de fundo e introdução ----------
+    /** Volume efetivo: abaixa sozinho enquanto a voz ao vivo está ligada, para a fala ter prioridade. */
+    private fun applyMusicVolume() {
+        val st = _ui.value
+        music.setVolume(st.settings.musicVolume * (if (st.liveOn) 0.3f else 1f))
     }
 
-    fun toggleMusic() { val p = music.togglePause(); _ui.update { it.copy(musicPlaying = p) } }
-    fun setMusicVolume(v: Float) { music.setVolume(v); edit { it.copy(musicVolume = v) } }
-    fun toggleMute() { val m = !_ui.value.settings.musicMuted; music.setMuted(m); edit { it.copy(musicMuted = m) } }
+    fun setMusicEnabled(on: Boolean) {
+        edit { it.copy(musicEnabled = on) }
+        if (on) music.start() else music.pause()
+        _ui.update { it.copy(musicPlaying = on) }
+        applyMusicVolume()
+    }
+
+    fun toggleMusic() = setMusicEnabled(!_ui.value.settings.musicEnabled)
+
+    fun setMusicVolume(v: Float) { edit { it.copy(musicVolume = v) }; applyMusicVolume() }
+
+    fun setIntro(style: IntroStyle) = edit { it.copy(introStyle = style) }
+
+    fun playIntroSound() { if (_ui.value.settings.introSound) IntroSound.play() }
+
+    /** Chamado quando a intro termina (idempotente): só então começa a música de fundo. */
+    fun onIntroFinished() {
+        if (_ui.value.settings.musicEnabled) {
+            music.start()
+            _ui.update { it.copy(musicPlaying = true) }
+        }
+        applyMusicVolume()
+    }
 
     // ---------- Pads ----------
     fun trigger(id: Int) {
@@ -268,6 +291,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { ContextCompat.startForegroundService(appCtx, svc) }
         if (live.start(_ui.value.settings.live.systemFx)) {
             _ui.update { it.copy(liveOn = true, liveInput = live.inputLabel, liveLatencyMs = live.latencyMs) }
+            applyMusicVolume()
         } else {
             appCtx.stopService(svc)
             _messages.tryEmit("Não foi possível iniciar o microfone ao vivo.")
@@ -279,6 +303,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun markLiveStopped() {
         appCtx.stopService(Intent(appCtx, LiveVoiceService::class.java))
         _ui.update { it.copy(liveOn = false) }
+        applyMusicVolume()
     }
 
     override fun onCleared() {

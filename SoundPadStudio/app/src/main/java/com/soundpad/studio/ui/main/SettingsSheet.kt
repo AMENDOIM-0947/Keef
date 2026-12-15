@@ -1,5 +1,6 @@
 package com.soundpad.studio.ui.main
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,12 +14,13 @@ import androidx.compose.ui.unit.sp
 import com.soundpad.studio.data.AppFont
 import com.soundpad.studio.data.DistortionMode
 import com.soundpad.studio.data.EqPresets
+import com.soundpad.studio.data.IntroStyle
 import com.soundpad.studio.ui.theme.LocalPalette
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun SettingsSheet(vm: MainViewModel, ui: UiState, initialTab: Int = 0, onDismiss: () -> Unit) {
+fun SettingsSheet(vm: MainViewModel, ui: UiState, initialTab: Int = 0, onPreviewIntro: () -> Unit = {}, onDismiss: () -> Unit) {
     val pal = LocalPalette.current
     val s = ui.settings
     var tab by remember { mutableIntStateOf(initialTab) }
@@ -26,7 +28,7 @@ fun SettingsSheet(vm: MainViewModel, ui: UiState, initialTab: Int = 0, onDismiss
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = pal.surface, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         TabRow(tab, containerColor = pal.surface, contentColor = pal.primary) {
-            listOf("Visual", "EQ Pads", "FX Pads", "Voz Live").forEachIndexed { i, t ->
+            listOf("Geral", "EQ Pads", "FX Pads", "Voz Live").forEachIndexed { i, t ->
                 Tab(tab == i, { tab = i }, text = { Text(t, fontWeight = FontWeight.Bold) })
             }
         }
@@ -45,7 +47,23 @@ fun SettingsSheet(vm: MainViewModel, ui: UiState, initialTab: Int = 0, onDismiss
                         listOf(8, 12, 16, 20).forEach { n -> FilterChip(s.gridSize == n, { vm.edit { it.copy(gridSize = n) } }, label = { Text("$n") }) }
                     }
                     LabeledSlider("Volume mestre", s.masterVolume, 0f..1.5f, "${(s.masterVolume * 100).roundToInt()}%") { v -> vm.edit { it.copy(masterVolume = v) } }
-                    LabeledSlider("Volume da música de tema", s.musicVolume, 0f..1f, "${(s.musicVolume * 100).roundToInt()}%") { vm.setMusicVolume(it) }
+                    Section("Música de fundo")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tocar música de fundo", Modifier.weight(1f)); Switch(s.musicEnabled, { v -> vm.setMusicEnabled(v) })
+                    }
+                    LabeledSlider("Volume da música", s.musicVolume, 0f..1f, "${(s.musicVolume * 100).roundToInt()}%") { vm.setMusicVolume(it) }
+                    Text("A música abaixa sozinha enquanto a voz ao vivo está ligada e não interfere nos pads.", fontSize = 11.sp)
+                    Section("Introdução ao abrir o app")
+                    IntroStyle.entries.forEach { st ->
+                        Row(Modifier.fillMaxWidth().clickable { vm.setIntro(st) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(s.introStyle == st, { vm.setIntro(st) })
+                            Column { Text(st.label, fontWeight = FontWeight.Bold); Text(st.desc, fontSize = 11.sp) }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Som de introdução", Modifier.weight(1f)); Switch(s.introSound, { v -> vm.edit { it.copy(introSound = v) } })
+                    }
+                    OutlinedButton(onPreviewIntro) { Text("Ver prévia da introdução") }
                 }
                 1 -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -2,7 +2,11 @@ package com.soundpad.studio.data
 
 import kotlinx.serialization.Serializable
 
-enum class AppTheme { STUDIO, HALLOWEEN, CHRISTMAS, NEWYEAR }
+enum class IntroStyle(val label: String, val desc: String) {
+    PULSE("Intro 1: Pulse / Impacto", "Logo explode na tela com ondas de choque e raios."),
+    WAVE("Intro 2: Wave / Neon", "Ondas sonoras neon pulsando e equalizador animado."),
+    MINIMAL("Intro 3: Minimal / Clean", "Fade elegante, linha fina e tipografia limpa.")
+}
 enum class AppFont(val label: String) {
     TECH("Futurista/Tech"), MODERN("Moderna"), CLASSIC("Clássica Bold"), MONO("Monospace")
 }
@@ -46,13 +50,15 @@ object EqPresets {
 @Serializable
 data class AppSettings(
     val gridSize: Int = 12,
-    val theme: AppTheme = AppTheme.STUDIO,
     val font: AppFont = AppFont.TECH,
     val overlap: Boolean = true,          // true = Sobreposição, false = Corte
     val stage: Boolean = false,           // Modo Palco (trava edição)
     val masterVolume: Float = 1f,
     val musicVolume: Float = 0.6f,
     val musicMuted: Boolean = false,
+    val musicEnabled: Boolean = true,
+    val introStyle: IntroStyle = IntroStyle.WAVE,
+    val introSound: Boolean = true,
     // EQ
     val eqEnabled: Boolean = true,
     val activeEq: String = "flat",
