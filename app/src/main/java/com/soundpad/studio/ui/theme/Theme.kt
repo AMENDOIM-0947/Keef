@@ -4,14 +4,18 @@ import android.graphics.Typeface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import com.soundpad.studio.data.AppFont
+import com.soundpad.studio.data.LookSettings
 
 @Immutable
 data class Palette(
@@ -20,21 +24,19 @@ data class Palette(
     val onBg: Color, val muted: Color, val pads: List<Color>
 )
 
-/** Identidade única do app: Estúdio (escuro com neon ciano/roxo). */
-val StudioPalette = Palette(
-    bg = Color(0xFF08080F), bg2 = Color(0xFF16102E), surface = Color(0xFF14152A), card = Color(0xFF1A1B33),
-    primary = Color(0xFF00E5FF), secondary = Color(0xFFB400FF), accent = Color(0xFFFF2BD6),
-    onBg = Color(0xFFEAF4FF), muted = Color(0xFF9AA3C0),
-    pads = listOf(0xFF00E5FF, 0xFF18B7FF, 0xFF5C7CFF, 0xFF8F4DFF, 0xFFB400FF, 0xFFFF2BD6).map { Color(it) }
-)
+val LocalPalette = staticCompositionLocalOf { buildPalette(LookSettings()) }
 
-val LocalPalette = staticCompositionLocalOf { StudioPalette }
-
-fun AppFont.family(): FontFamily = when (this) {
+/** Família de fonte para a opção escolhida; CUSTOM usa o Typeface importado (ou cai na Futurista se não houver). */
+fun fontFamilyFor(font: AppFont, custom: Typeface?): FontFamily = when (font) {
     AppFont.TECH -> FontFamily(Typeface.create("sans-serif-condensed", Typeface.BOLD))
     AppFont.MODERN -> FontFamily(Typeface.create("sans-serif-medium", Typeface.NORMAL))
     AppFont.CLASSIC -> FontFamily(Typeface.create(Typeface.SERIF, Typeface.BOLD))
     AppFont.MONO -> FontFamily.Monospace
+    AppFont.SOFT -> FontFamily(Typeface.create("sans-serif-light", Typeface.NORMAL))
+    AppFont.IMPACT -> FontFamily(Typeface.create("sans-serif-black", Typeface.NORMAL))
+    AppFont.CASUAL -> FontFamily(Typeface.create("casual", Typeface.NORMAL))
+    AppFont.CURSIVE -> FontFamily(Typeface.create("cursive", Typeface.NORMAL))
+    AppFont.CUSTOM -> custom?.let { FontFamily(it) } ?: FontFamily(Typeface.create("sans-serif-condensed", Typeface.BOLD))
 }
 
 private fun TextStyle.f(f: FontFamily) = copy(fontFamily = f)
@@ -48,17 +50,22 @@ fun Typography.withFont(f: FontFamily) = copy(
 )
 
 @Composable
-fun SoundPadTheme(font: AppFont, content: @Composable () -> Unit) {
-    val pal = StudioPalette
-    val scheme = darkColorScheme(
-        primary = pal.primary, onPrimary = Color.Black,
-        secondary = pal.secondary, tertiary = pal.accent,
-        background = pal.bg, onBackground = pal.onBg,
-        surface = pal.surface, onSurface = pal.onBg,
-        surfaceVariant = pal.card, onSurfaceVariant = pal.muted,
-        outline = pal.primary.copy(alpha = 0.5f)
-    )
-    CompositionLocalProvider(LocalPalette provides pal) {
-        MaterialTheme(colorScheme = scheme, typography = Typography().withFont(font.family()), content = content)
+fun SoundPadTheme(palette: Palette, family: FontFamily, content: @Composable () -> Unit) {
+    // tudo memorizado: só é recalculado quando o preset/cores/fonte realmente mudam
+    val scheme = remember(palette) {
+        val isLight = palette.onBg.luminance() < 0.5f
+        val base = if (isLight) lightColorScheme() else darkColorScheme()
+        base.copy(
+            primary = palette.primary, onPrimary = Color.Black,
+            secondary = palette.secondary, tertiary = palette.accent,
+            background = palette.bg, onBackground = palette.onBg,
+            surface = palette.surface, onSurface = palette.onBg,
+            surfaceVariant = palette.card, onSurfaceVariant = palette.muted,
+            outline = palette.primary.copy(alpha = 0.5f)
+        )
+    }
+    val typography = remember(family) { Typography().withFont(family) }
+    CompositionLocalProvider(LocalPalette provides palette) {
+        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
 }

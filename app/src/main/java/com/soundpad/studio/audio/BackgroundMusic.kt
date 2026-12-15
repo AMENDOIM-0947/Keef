@@ -3,9 +3,35 @@ package com.soundpad.studio.audio
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Process
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
-/** Música de fundo em loop (gerada por código). Usa seu próprio AudioTrack: não interfere nos pads nem na voz ao vivo. */
-class BackgroundMusic {
+/** Cache em disco dos PCM sintetizados: a síntese (alguns segundos de CPU) só acontece na primeira abertura. */
+object PcmCache {
+    fun read(file: File): ShortArray? = try {
+        if (!file.exists() || file.length() < 4096 || file.length() % 4L != 0L) null
+        else {
+            val bytes = file.readBytes()
+            ShortArray(bytes.size / 2).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
+        }
+    } catch (e: Exception) { null }
+
+    fun write(file: File, data: ShortArray) {
+        runCatching {
+            file.parentFile?.mkdirs()
+            val bb = ByteBuffer.allocate(data.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            bb.asShortBuffer().put(data)
+            val tmp = File(file.path + ".tmp")
+            tmp.writeBytes(bb.array())
+            tmp.renameTo(file)
+        }
+    }
+}
+
+/** Música de fundo em loop (gerada por código). AudioTrack próprio: não interfere nos pads nem na voz ao vivo. */
+class BackgroundMusic(private val cacheFile: File) {
     private val lock = Any()
     private var track: AudioTrack? = null
     private var pcm: ShortArray? = null
@@ -23,7 +49,10 @@ class BackgroundMusic {
             generating = true
         }
         Thread({
-            val data = pcm ?: ProceduralAudio.backgroundLoop().also { pcm = it }
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) // nunca disputa CPU com a UI
+            val data = pcm ?: PcmCache.read(cacheFile)
+                ?: ProceduralAudio.backgroundLoop().also { PcmCache.write(cacheFile, it) }
+            pcm = data
             synchronized(lock) {
                 generating = false
                 if (wanted && track == null) build(data)
@@ -62,13 +91,28 @@ class BackgroundMusic {
 /** Jingle de abertura gerado por código; toca uma vez em um AudioTrack próprio. */
 object IntroSound {
     @Volatile private var cache: ShortArray? = null
+    @Volatile private var file: File? = null
 
-    /** Gera o som antecipadamente (em segundo plano) para tocar sem atraso quando a intro começar. */
-    fun prewarm() { if (cache == null) Thread({ cache = ProceduralAudio.introJingle() }, "IntroSynth").start() }
+    private fun load(): ShortArray {
+        cache?.let { return it }
+        val f = file
+        val data = (f?.let { PcmCache.read(it) }) ?: ProceduralAudio.introJingle().also { d -> f?.let { PcmCache.write(it, d) } }
+        cache = data
+        return data
+    }
+
+    /** Carrega (do disco) ou gera o som em segundo plano para tocar sem atraso quando a intro começar. */
+    fun prewarm(cacheFile: File) {
+        file = cacheFile
+        if (cache == null) Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            load()
+        }, "IntroSynth").start()
+    }
 
     fun play(volume: Float = 0.9f) {
         Thread({
-            val data = cache ?: ProceduralAudio.introJingle().also { cache = it }
+            val data = load()
             val t = try {
                 AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)

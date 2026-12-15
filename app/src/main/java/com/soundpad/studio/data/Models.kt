@@ -1,5 +1,6 @@
 package com.soundpad.studio.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 enum class IntroStyle(val label: String, val desc: String) {
@@ -8,10 +9,13 @@ enum class IntroStyle(val label: String, val desc: String) {
     MINIMAL("Intro 3: Minimal / Clean", "Fade elegante, linha fina e tipografia limpa.")
 }
 enum class AppFont(val label: String) {
-    TECH("Futurista/Tech"), MODERN("Moderna"), CLASSIC("Clássica Bold"), MONO("Monospace")
+    TECH("Futurista"), MODERN("Moderna"), CLASSIC("Clássica"), MONO("Monospace"),
+    SOFT("Suave"), IMPACT("Impacto"), CASUAL("Casual"), CURSIVE("Cursiva"),
+    CUSTOM("Minha fonte")   // arquivo .ttf/.otf importado pelo usuário
 }
 enum class DistortionMode { OVERDRIVE, BITCRUSH }
 
+@Immutable
 @Serializable
 data class PadConfig(
     val id: Int,
@@ -28,6 +32,7 @@ data class PadConfig(
     val isEmpty: Boolean get() = audioPath == null
 }
 
+@Immutable
 @Serializable
 data class EqProfile(
     val id: String,
@@ -47,6 +52,7 @@ object EqPresets {
     )
 }
 
+@Immutable
 @Serializable
 data class AppSettings(
     val gridSize: Int = 12,
@@ -77,7 +83,9 @@ data class AppSettings(
     val gateEnabled: Boolean = false,
     val gateDb: Float = -50f,
     // Voz ao vivo
-    val live: LiveSettings = LiveSettings()
+    val live: LiveSettings = LiveSettings(),
+    // Aparência: preset, cores, wallpaper, partículas, fonte importada
+    val look: LookSettings = LookSettings()
 )
 
 /** Os 4 presets prontos da voz ao vivo (EQ + pitch + robô + compressor). */
@@ -102,6 +110,7 @@ object VoicePresets {
     )
 }
 
+@Immutable
 @Serializable
 data class LiveSettings(
     val preset: String = "natural",       // id de VoicePresets ou "custom"
@@ -118,4 +127,24 @@ data class LiveSettings(
     val compRatio: Float = 3f,
     val guard: Boolean = true,            // proteção anti-microfonia
     val systemFx: Boolean = false         // AEC/NS do sistema (fonte VOICE_COMMUNICATION)
+)
+
+/**
+ * Personalização visual. Cores com valor 0 = "usar a cor do preset"; qualquer outro valor é ARGB e sobrescreve.
+ */
+@Immutable
+@Serializable
+data class LookSettings(
+    val preset: String = "neon",
+    val bg: Long = 0,
+    val surface: Long = 0,
+    val primary: Long = 0,            // destaque / botões
+    val secondary: Long = 0,
+    val accent: Long = 0,
+    val padColor: Long = 0,           // 0 = cores variadas do preset; senão todos os pads usam esta cor de borda
+    val wallpaper: String? = null,    // JPEG já reduzido, na pasta privada do app
+    val dim: Float = 0.55f,           // camada escura sobre o wallpaper (0..0.9)
+    val particles: Boolean = true,
+    val customFontPath: String? = null,
+    val customFontName: String = ""
 )

@@ -2,6 +2,12 @@ package com.soundpad.studio.ui.main
 
 import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.graphics.Typeface
+import android.media.ExifInterface
+import androidx.compose.runtime.Immutable
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -14,12 +20,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.soundpad.studio.audio.*
 import com.soundpad.studio.data.*
+import kotlin.math.max
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
+@Immutable
 data class UiState(
     val loaded: Boolean = false,
     val pads: List<PadConfig> = List(20) { PadConfig(it) },
@@ -41,11 +49,17 @@ data class UiState(
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = Repository(app)
     private val engine = AudioEngine()
-    private val music = BackgroundMusic()
+    private val music = BackgroundMusic(File(app.filesDir, "synth/bg_loop_v1.pcm"))
+    private val wallDir = File(app.filesDir, "wallpaper").apply { mkdirs() }
+    private val fontDir = File(app.filesDir, "fonts").apply { mkdirs() }
     private val recorder = QuickRecorder(app)
     private val appCtx: Application = app
     private val live = LiveVoiceEngine(app)
     val liveLevel = live.level
+    private val _wallpaper = MutableStateFlow<Bitmap?>(null)
+    val wallpaper = _wallpaper.asStateFlow()
+    private val _customFont = MutableStateFlow<Typeface?>(null)
+    val customFont = _customFont.asStateFlow()
     private val deviceCb = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = refreshRoute()
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = refreshRoute()
@@ -61,7 +75,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         engine.start()
-        IntroSound.prewarm()
+        IntroSound.prewarm(File(appCtx.filesDir, "synth/intro_v1.pcm"))
         live.onEvent = { _messages.tryEmit(it) }
         live.onFatal = { msg -> _messages.tryEmit(msg); markLiveStopped() }
         appCtx.getSystemService(AudioManager::class.java)
@@ -74,11 +88,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(loaded = true, pads = pads, settings = snap.settings, profiles = EqPresets.builtIn + snap.customProfiles) }
             applyParams()
             applyMusicVolume()
+            launch(Dispatchers.IO) { loadAppearance(snap.settings.look) }
+            // decodifica todos os pads em paralelo (usa todos os núcleos) sem bloquear a UI
             withContext(Dispatchers.Default) {
-                for (p in pads) {
-                    val path = p.audioPath ?: continue
-                    if (File(path).exists() && !pcmCache.containsKey(path)) AudioDecoder.decode(path)?.let { pcmCache[path] = it }
-                }
+                pads.mapNotNull { it.audioPath }.map { path ->
+                    async {
+                        if (File(path).exists() && !pcmCache.containsKey(path)) AudioDecoder.decode(path)?.let { pcmCache[path] = it }
+                    }
+                }.awaitAll()
             }
             _ui.update { st ->
                 st.copy(pads = st.pads.map { if (it.audioPath != null && !pcmCache.containsKey(it.audioPath)) PadConfig(it.id) else it })
@@ -103,6 +120,93 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 s.driveDb, s.bits, s.downsample, s.distMix, s.gateEnabled, s.gateDb)
         )
         pushLive()
+    }
+
+    // ---------- Aparência: preset, cores, wallpaper, fonte ----------
+    fun setPreset(id: String) = edit {
+        it.copy(look = it.look.copy(preset = id, bg = 0, surface = 0, primary = 0, secondary = 0, accent = 0, padColor = 0))
+    }
+
+    fun editLook(f: (LookSettings) -> LookSettings) = edit { it.copy(look = f(it.look)) }
+
+    fun resetColors() = editLook { it.copy(bg = 0, surface = 0, primary = 0, secondary = 0, accent = 0, padColor = 0) }
+
+    fun setFont(font: AppFont) = edit { it.copy(font = font) }
+
+    private fun loadAppearance(look: LookSettings) {
+        look.wallpaper?.let { p ->
+            if (File(p).exists()) _wallpaper.value = runCatching { BitmapFactory.decodeFile(p) }.getOrNull()
+            else editLook { it.copy(wallpaper = null) }
+        }
+        look.customFontPath?.let { p ->
+            if (File(p).exists()) _customFont.value = runCatching { Typeface.Builder(File(p)).build() }.getOrNull()
+        }
+    }
+
+    private fun displayName(uri: Uri): String? =
+        appCtx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getColumnIndex(OpenableColumns.DISPLAY_NAME).let { i -> if (i >= 0) c.getString(i) else null } else null
+        }
+
+    /** Reduz para no máx. 1440 px, corrige a rotação EXIF e salva como JPEG na pasta privada (carrega rápido nas próximas aberturas). */
+    fun importWallpaper(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cr = appCtx.contentResolver
+            try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) { _messages.tryEmit("Imagem inválida."); return@launch }
+                var sample = 1
+                while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_WALL) sample *= 2
+                var bmp = cr.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                } ?: run { _messages.tryEmit("Não foi possível ler a imagem."); return@launch }
+                val orientation = cr.openInputStream(uri)?.use {
+                    ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                } ?: ExifInterface.ORIENTATION_NORMAL
+                val rot = when (orientation) { ExifInterface.ORIENTATION_ROTATE_90 -> 90f; ExifInterface.ORIENTATION_ROTATE_180 -> 180f; ExifInterface.ORIENTATION_ROTATE_270 -> 270f; else -> 0f }
+                if (rot != 0f) bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot) }, true)
+                val longest = max(bmp.width, bmp.height)
+                if (longest > MAX_WALL) {
+                    val k = MAX_WALL / longest.toFloat()
+                    bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true)
+                }
+                val dest = File(wallDir, "wp_${System.currentTimeMillis()}.jpg")
+                dest.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                _ui.value.settings.look.wallpaper?.let { File(it).delete() }
+                _wallpaper.value = bmp
+                editLook { it.copy(wallpaper = dest.absolutePath) }
+            } catch (e: Exception) {
+                _messages.tryEmit("Não foi possível carregar a imagem.")
+            } catch (e: OutOfMemoryError) {
+                _messages.tryEmit("Imagem grande demais para o aparelho.")
+            }
+        }
+    }
+
+    fun clearWallpaper() {
+        _ui.value.settings.look.wallpaper?.let { File(it).delete() }
+        _wallpaper.value = null
+        editLook { it.copy(wallpaper = null) }
+    }
+
+    /** Importa .ttf/.otf baixado do navegador: copia para a pasta privada, valida com Typeface.Builder e aplica. */
+    fun importFont(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val name = displayName(uri) ?: "fonte.ttf"
+            val ext = if (name.substringAfterLast('.', "").lowercase() == "otf") "otf" else "ttf"
+            val dest = File(fontDir, "font_${System.currentTimeMillis()}.$ext")
+            val copied = runCatching {
+                appCtx.contentResolver.openInputStream(uri)!!.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
+            }.isSuccess
+            val tf = if (copied) runCatching { Typeface.Builder(dest).build() }.getOrNull() else null
+            if (tf == null) { dest.delete(); _messages.tryEmit("Arquivo de fonte inválido. Use um .ttf ou .otf."); return@launch }
+            _ui.value.settings.look.customFontPath?.let { File(it).delete() }
+            _customFont.value = tf
+            edit {
+                it.copy(font = AppFont.CUSTOM, look = it.look.copy(customFontPath = dest.absolutePath, customFontName = name.substringBeforeLast('.').take(24)))
+            }
+        }
     }
 
     // ---------- Música de fundo e introdução ----------
@@ -305,6 +409,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(liveOn = false) }
         applyMusicVolume()
     }
+
+    private companion object { const val MAX_WALL = 1440 }
 
     override fun onCleared() {
         runCatching { appCtx.getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(deviceCb) }
