@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.soundpad.studio.ui.main.MainScreen
@@ -71,6 +73,8 @@ class MainActivity : ComponentActivity() {
                 else Toast.makeText(ctx, "Permissão de microfone negada", Toast.LENGTH_SHORT).show()
             }
             LaunchedEffect(Unit) { vm.messages.collect { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() } }
+            // A música de fundo só entra depois da introdução (idempotente)
+            LaunchedEffect(splashDone, ui.loaded) { if (splashDone && ui.loaded) vm.onIntroFinished() }
 
             val onLiveToggle: () -> Unit = {
                 if (ui.liveOn) {
@@ -81,29 +85,34 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            SoundPadTheme(ui.settings.theme, ui.settings.font) {
-                Box(Modifier.fillMaxSize()) {
-                    AnimatedVisibility(
-                        visible = splashDone,
-                        enter = fadeIn(tween(700)) + scaleIn(tween(700), initialScale = 0.92f)
-                    ) {
-                        MainScreen(
-                            vm,
-                            onPick = { id ->
-                                pendingPad = id
-                                picker.launch(arrayOf("audio/mpeg", "audio/ogg", "application/ogg"))
-                            },
-                            onRecordToggle = {
-                                if (ui.recording) vm.stopRecording()
-                                else micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                            },
-                            onLiveToggle = onLiveToggle
-                        )
+            SoundPadTheme(ui.settings.font) {
+                Box(Modifier.fillMaxSize().background(Color(0xFF05050C))) {
+                    // a intro só começa depois que as configurações (intro escolhida) foram carregadas
+                    if (ui.loaded) {
+                        AnimatedVisibility(
+                            visible = splashDone,
+                            enter = fadeIn(tween(700)) + scaleIn(tween(700), initialScale = 0.94f)
+                        ) {
+                            MainScreen(
+                                vm,
+                                onPick = { id ->
+                                    pendingPad = id
+                                    picker.launch(arrayOf("audio/mpeg", "audio/ogg", "application/ogg"))
+                                },
+                                onRecordToggle = {
+                                    if (ui.recording) vm.stopRecording()
+                                    else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                },
+                                onLiveToggle = onLiveToggle
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = !splashDone,
+                            exit = fadeOut(tween(700)) + scaleOut(tween(700), targetScale = 1.12f)
+                        ) {
+                            SplashScreen(ui.settings.introStyle, onStart = { vm.playIntroSound() }, onFinished = { splashDone = true })
+                        }
                     }
-                    AnimatedVisibility(
-                        visible = !splashDone,
-                        exit = fadeOut(tween(700)) + scaleOut(tween(700), targetScale = 1.15f)
-                    ) { SplashScreen { splashDone = true } }
                 }
             }
         }

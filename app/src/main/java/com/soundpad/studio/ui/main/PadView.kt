@@ -3,7 +3,6 @@ package com.soundpad.studio.ui.main
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -26,7 +25,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.soundpad.studio.R
 import com.soundpad.studio.data.PadConfig
+import com.soundpad.studio.ui.components.Ico
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -44,6 +43,7 @@ fun PadView(
     color: Color,
     active: Boolean,
     stage: Boolean,
+    compact: Boolean,
     onTrigger: () -> Unit,
     onEmptyTap: () -> Unit,
     onEdit: () -> Unit,
@@ -55,7 +55,7 @@ fun PadView(
     val emptyTap by rememberUpdatedState(onEmptyTap)
 
     val scale by animateFloatAsState(
-        if (active) 0.93f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "padScale"
+        if (active) 0.94f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "padScale"
     )
     val glow by animateFloatAsState(if (active) 1f else 0f, tween(180), label = "glow")
     val inf = rememberInfiniteTransition(label = "pad")
@@ -82,7 +82,7 @@ fun PadView(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .drawBehind {
                 // brilho neon (3 traços com alfa decrescente)
-                val base = if (pad.isEmpty) 0.12f else 0.28f
+                val base = if (pad.isEmpty) 0.10f else 0.26f
                 for (i in 1..3) drawRoundRect(
                     color.copy(alpha = (base + 0.45f * glow) / (i + 0.5f)),
                     cornerRadius = CornerRadius(18.dp.toPx() + i * 2.dp.toPx()),
@@ -109,30 +109,37 @@ fun PadView(
                 )
             }
         }
-        Text("$number", Modifier.align(Alignment.TopStart).padding(8.dp), color = color.copy(alpha = 0.8f),
-            fontSize = 11.sp, fontWeight = FontWeight.Bold)
+
+        // número do pad: canto superior esquerdo, sempre fora da área central
+        Text("$number", Modifier.align(Alignment.TopStart).padding(start = 9.dp, top = 6.dp),
+            color = color.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+
         if (pad.isEmpty) {
-            Image(painterResource(R.drawable.ic_add), null, Modifier.align(Alignment.Center).size(34.dp).graphicsLayer { alpha = 0.7f })
+            Ico(R.drawable.ic_add, if (compact) 28.dp else 36.dp, Modifier.align(Alignment.Center), alpha = 0.7f)
         } else {
+            // ícone e nome empilhados no centro: nunca se sobrepõem, o nome trunca com reticências
             Column(
-                Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth(),
+                Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(pad.name.ifBlank { "Pad $number" }, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Ico(R.drawable.ic_wave_a, if (compact) 26.dp else 34.dp, alpha = if (active) 0.25f else 1f)
+                Spacer(Modifier.height(4.dp))
+                Text(pad.name.ifBlank { "Pad $number" }, color = Color.White, fontSize = if (compact) 10.sp else 12.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                 if (pad.volume > 1f) Text("+${((pad.volume - 1f) * 100).toInt()}%", color = color, fontSize = 9.sp)
             }
         }
+
         // Menu contextual (animação nativa de escala/fade) com exatamente duas opções
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
                 text = { Text("Editar") },
-                leadingIcon = { Image(painterResource(R.drawable.ic_scissors), null, Modifier.size(22.dp)) },
+                leadingIcon = { Ico(R.drawable.ic_scissors, 22.dp) },
                 onClick = { menu = false; onEdit() }
             )
             DropdownMenuItem(
                 text = { Text("Trocar Áudio") },
-                leadingIcon = { Image(painterResource(R.drawable.ic_sync), null, Modifier.size(22.dp)) },
+                leadingIcon = { Ico(R.drawable.ic_sync, 22.dp) },
                 onClick = { menu = false; onSwap() }
             )
         }
