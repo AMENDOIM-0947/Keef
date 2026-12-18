@@ -1,3 +1,0 @@
--keepclassmembers class **$$serializer { *; }
--keepclassmembers class com.soundpad.studio.data.** { *** Companion; }
--keep,includedescriptorclasses class com.soundpad.studio.data.**$$serializer { *; }
